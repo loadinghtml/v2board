@@ -8,6 +8,7 @@ use App\Protocols\ClashMeta;
 use App\Protocols\ClashNyanpasu;
 use App\Protocols\ClashVerge;
 use App\Protocols\General;
+use App\Protocols\MetaApp;
 use App\Protocols\Singbox\Singbox;
 use App\Protocols\Singbox\SingboxOld;
 use App\Services\ServerService;
@@ -55,7 +56,7 @@ class ClientController extends Controller
 
             $allowInsecureWithoutPin = in_array($protocol, [
                 Clash::class, ClashMeta::class, ClashNyanpasu::class, ClashVerge::class,
-                Singbox::class, SingboxOld::class,
+                MetaApp::class, Singbox::class, SingboxOld::class,
             ], true);
             foreach ($servers as $key => $server) {
                 $type = $server['type'] === 'v2node' ? $server['protocol'] : $server['type'];

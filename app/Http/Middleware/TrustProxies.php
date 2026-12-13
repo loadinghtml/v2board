@@ -10,9 +10,12 @@ class TrustProxies extends Middleware
     /**
      * The trusted proxies for this application.
      *
+     * Trust local reverse proxies (e.g. Nginx / Octane / gateway) so client IP
+     * headers forwarded from loopback are resolved accurately in sessions & logs.
+     *
      * @var array|string
      */
-    protected $proxies;
+    protected $proxies = ['127.0.0.1', '::1'];
 
     /**
      * The headers that should be used to detect proxies.
