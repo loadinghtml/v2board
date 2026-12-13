@@ -8,17 +8,16 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Dedicated Mihomo (Clash Meta) protocol handler for Elegant App client.
  *
- * - Matched by `?flag=metaapp` (placed in `app/Protocols/MetaApp.php` so V2Board's
- *   reverse-glob scan matches `metaapp` before `ClashMeta`'s `meta`).
+ * - Matched by `?flag=App` / `?flag=app` (case-insensitive via ClientController).
  * - Supports 100% of modern wyx2685/v2board protocols (SS, VMess, VLESS/Reality,
  *   Trojan, TUIC, AnyTLS, Hysteria, Hysteria2, v2node, TLS cert fingerprint).
  * - Loads `/resources/rules/custom.app.clash.yaml` first, falling back to
  *   `/resources/rules/app.clash.yaml`, keeping third-party Clash Verge/Meta
  *   clients on `custom.clash.yaml` completely unaffected.
  */
-class MetaApp
+class App
 {
-    public $flag = 'metaapp';
+    public $flag = 'app';
     private $servers;
     private $user;
 

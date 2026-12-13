@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\V1\Client;
 
 use App\Http\Controllers\Controller;
+use App\Protocols\App;
 use App\Protocols\Clash;
 use App\Protocols\ClashMeta;
 use App\Protocols\ClashNyanpasu;
 use App\Protocols\ClashVerge;
 use App\Protocols\General;
-use App\Protocols\MetaApp;
 use App\Protocols\Singbox\Singbox;
 use App\Protocols\Singbox\SingboxOld;
 use App\Services\ServerService;
@@ -35,7 +35,15 @@ class ClientController extends Controller
                     $this->setSubscribeInfoToServers($servers, $user);
                     foreach (array_reverse(glob(app_path('Protocols') . '/*.php')) as $file) {
                         $file = 'App\\Protocols\\' . basename($file, '.php');
-                        if (strpos($flag, get_class_vars($file)['flag']) !== false) {
+                        $protocolFlag = get_class_vars($file)['flag'];
+                        if ($file === App::class) {
+                            if ($flag === $protocolFlag || preg_match('/(?:^|[^a-z0-9])' . preg_quote($protocolFlag, '/') . '(?:[^a-z0-9]|$)/', $flag)) {
+                                $protocol = $file;
+                                break;
+                            }
+                            continue;
+                        }
+                        if (strpos($flag, $protocolFlag) !== false) {
                             $protocol = $file;
                             break;
                         }
@@ -55,8 +63,8 @@ class ClientController extends Controller
             }
 
             $allowInsecureWithoutPin = in_array($protocol, [
-                Clash::class, ClashMeta::class, ClashNyanpasu::class, ClashVerge::class,
-                MetaApp::class, Singbox::class, SingboxOld::class,
+                App::class, Clash::class, ClashMeta::class, ClashNyanpasu::class, ClashVerge::class,
+                Singbox::class, SingboxOld::class,
             ], true);
             foreach ($servers as $key => $server) {
                 $type = $server['type'] === 'v2node' ? $server['protocol'] : $server['type'];
