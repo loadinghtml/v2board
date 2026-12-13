@@ -31,6 +31,9 @@
 <script src="/assets/admin/vendors.async.js?v={{$version}}"></script>
 <script src="/assets/admin/components.async.js?v={{$version}}"></script>
 <script src="/assets/admin/umi.js?v={{$version}}"></script>
+@if(config('app.elegant_addon_url'))
+<script src="{{ rtrim(config('app.elegant_addon_url'), '/') }}/api/v1/elegant/admin/v2b-embed.js" defer></script>
+@endif
 </body>
 
 </html>

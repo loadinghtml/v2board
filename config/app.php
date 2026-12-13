@@ -56,6 +56,8 @@ return [
 
     'asset_url' => env('ASSET_URL', null),
 
+    'elegant_addon_url' => env('ELEGANT_ADDON_URL', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone
