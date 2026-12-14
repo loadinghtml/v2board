@@ -7,6 +7,7 @@ use App\Models\Knowledge;
 use App\Models\User;
 use App\Services\UserService;
 use App\Utils\Helper;
+use Exception;
 use Illuminate\Http\Request;
 
 class KnowledgeController extends Controller
@@ -16,9 +17,11 @@ class KnowledgeController extends Controller
         if ($request->input('id')) {
             $knowledge = Knowledge::where('id', $request->input('id'))
                 ->where('show', 1)
-                ->first()
-                ->toArray();
-            if (!$knowledge) abort(500, __('Article does not exist'));
+                ->first();
+            if (!$knowledge) {
+                abort(500, __('Article does not exist'));
+            }
+            $knowledge = $knowledge->toArray();
             $user = User::find($request->user['id']);
             $userService = new UserService();
             if (!$userService->isAvailable($user)) {
@@ -38,6 +41,7 @@ class KnowledgeController extends Controller
                 $knowledge['body']
             );
             $knowledge['body'] = str_replace('{{subscribeToken}}', $user['token'], $knowledge['body']);
+            $this->apple($knowledge['body']);
             return response([
                 'data' => $knowledge
             ]);
@@ -74,6 +78,151 @@ class KnowledgeController extends Controller
             if ($accessData) {
                 $body = str_replace($accessData, '<div class="v2board-no-access">'. __('You must have a valid subscription to view content in this area') .'</div>', $body);
             }
+        }
+    }
+
+    private function resolveShareOrigin()
+    {
+        $raw = trim((string)config('app.appleauto_share_origin', ''));
+        if ($raw === '') {
+            $raw = trim((string)config('v2board.app_url', config('app.url', '')));
+        }
+        if ($raw === '' || !filter_var($raw, FILTER_VALIDATE_URL)) {
+            return '';
+        }
+        $parts = parse_url($raw);
+        if (empty($parts['scheme']) || empty($parts['host'])) {
+            return '';
+        }
+        $origin = $parts['scheme'] . '://' . $parts['host'];
+        if (!empty($parts['port'])) {
+            $origin .= ':' . $parts['port'];
+        }
+        return preg_match('/[\r\n]/', $origin) ? '' : $origin;
+    }
+
+    private function classifyHttpError($httpCode, $remoteMsg)
+    {
+        if ($remoteMsg !== '') {
+            if (strpos($remoteMsg, '禁用') !== false || strpos($remoteMsg, '关闭') !== false) {
+                return '管理员已暂停共享账号分发，请稍后再试';
+            }
+            if (strpos($remoteMsg, '过期') !== false) {
+                return '共享账号链接已过期，请联系管理员更新';
+            }
+            if (strpos($remoteMsg, '不存在') !== false) {
+                return '共享账号配置无效，请联系管理员';
+            }
+        }
+        if ($httpCode === 403 || $httpCode === 401) {
+            return '共享账号接口访问受限，请联系管理员检查域名白名单配置';
+        }
+        if ($httpCode === 404) {
+            return '共享账号配置无效，请联系管理员';
+        }
+        if ($httpCode >= 500) {
+            return '共享账号服务繁忙，请稍后刷新重试';
+        }
+        return '暂时无法获取共享账号，请稍后刷新或联系管理员';
+    }
+
+    private function clearUnmatchedPlaceholders(&$body, $fallbackText)
+    {
+        $body = preg_replace('/\{\{apple_(?:id|pw|status|time|remark)\d+\}\}/', $fallbackText, $body);
+    }
+
+    private function apple(&$body)
+    {
+        if (!is_string($body) || strpos($body, '{{apple_') === false) {
+            return;
+        }
+
+        try {
+            $url = trim((string)config('app.appleauto_share_url', ''));
+            $origin = $this->resolveShareOrigin();
+            if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)
+                || parse_url($url, PHP_URL_SCHEME) !== 'https' || $origin === '') {
+                $this->clearUnmatchedPlaceholders($body, '共享账号服务未配置，请联系管理员');
+                return;
+            }
+
+            $stream_opts = [
+                'ssl' => [
+                    'verify_peer' => true,
+                    'verify_peer_name' => true,
+                ],
+                'http' => [
+                    'method' => 'GET',
+                    'timeout' => 5,
+                    'ignore_errors' => true,
+                    'follow_location' => 0,
+                    'header' => [
+                        'Origin: ' . $origin,
+                        'Accept: application/json',
+                    ],
+                ],
+            ];
+            $result = @file_get_contents($url, false, stream_context_create($stream_opts));
+            if ($result === false || !isset($http_response_header[0])
+                || !preg_match('/^HTTP\/\S+\s+(\d{3})(?:\s|$)/', $http_response_header[0], $m)) {
+                $this->clearUnmatchedPlaceholders($body, '共享账号服务暂时无响应，请稍后刷新重试');
+                return;
+            }
+
+            $httpCode = (int)$m[1];
+            $req = json_decode($result, true);
+            $remoteMsg = is_array($req) && is_string($req['msg'] ?? null) ? trim($req['msg']) : '';
+
+            if ($httpCode !== 200 || !is_array($req) || ($req['status'] ?? false) !== true
+                || !isset($req['accounts']) || !is_array($req['accounts'])) {
+                $this->clearUnmatchedPlaceholders($body, $this->classifyHttpError($httpCode, $remoteMsg));
+                return;
+            }
+
+            $accounts = $req['accounts'];
+            if (empty($accounts)) {
+                $this->clearUnmatchedPlaceholders($body, '暂未开放共享账号');
+                return;
+            }
+
+            foreach ($accounts as $i => $acc) {
+                if (!is_array($acc)) {
+                    continue;
+                }
+                $username = (string)($acc['username'] ?? '');
+                $password = (string)($acc['password'] ?? '');
+                $isHealthy = ($acc['status'] ?? false) === true;
+                $state = (string)($acc['account_state'] ?? '');
+                $statusLabel = (string)($acc['status_label'] ?? '');
+                $cooldownUntil = (string)($acc['cooldown_until'] ?? '');
+                $lastCheck = (string)($acc['last_check'] ?? '');
+                $remark = (string)($acc['remark'] ?? '');
+
+                if ($isHealthy) {
+                    $displayPw = $password;
+                    $displayStatus = $statusLabel !== '' ? $statusLabel : '正常';
+                } elseif ($state === 'cooldown') {
+                    $displayPw = 'Apple 限流冷却中，暂未复检'
+                        . ($cooldownUntil !== '' ? '（预计 ' . $cooldownUntil . ' 恢复）' : '');
+                    $displayStatus = '冷却中';
+                } elseif ($statusLabel !== '' && stripos($statusLabel, 'App Store') !== false) {
+                    $displayPw = '当前账号已被 App Store 禁用，正在等待更换';
+                    $displayStatus = $statusLabel;
+                } else {
+                    $displayPw = '账号正在自动解锁维护中，请稍后刷新重试';
+                    $displayStatus = $statusLabel !== '' ? $statusLabel : '维护中';
+                }
+
+                $body = str_replace("{{apple_id$i}}", htmlspecialchars($username, ENT_QUOTES, 'UTF-8'), $body);
+                $body = str_replace("{{apple_pw$i}}", htmlspecialchars($displayPw, ENT_QUOTES, 'UTF-8'), $body);
+                $body = str_replace("{{apple_status$i}}", htmlspecialchars($displayStatus, ENT_QUOTES, 'UTF-8'), $body);
+                $body = str_replace("{{apple_time$i}}", htmlspecialchars($lastCheck, ENT_QUOTES, 'UTF-8'), $body);
+                $body = str_replace("{{apple_remark$i}}", htmlspecialchars($remark, ENT_QUOTES, 'UTF-8'), $body);
+            }
+
+            $this->clearUnmatchedPlaceholders($body, '暂无更多账号');
+        } catch (Exception $error) {
+            $this->clearUnmatchedPlaceholders($body, '共享账号服务暂时无响应，请稍后刷新重试');
         }
     }
 }

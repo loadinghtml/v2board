@@ -239,5 +239,7 @@ return [
     | The only modification by laravel config
     |
     */
-    'version' => '1.7.5.2685.2333'
+    'version' => '1.7.5.2685.2333',
+    'appleauto_share_url' => env('APPLEAUTO_SHARE_URL', ''),
+    'appleauto_share_origin' => env('APPLEAUTO_SHARE_ORIGIN', ''),
 ];
